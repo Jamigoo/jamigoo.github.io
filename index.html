@@ -393,6 +393,150 @@ document.addEventListener("keydown",e=>{if(e.key==="Enter"&&e.target.closest("#a
 document.addEventListener("visibilitychange",()=>{if(!document.hidden)refresh()});
 setInterval(()=>{if(!document.hidden)refresh()},30000);
 
+
+/* ===== Runde 2: Chat, Benachrichtigungen, Bearbeiten ===== */
+let MSGS=[],READS={},NOTES=[],chatId=null,editId=null,busy2=false;
+const unreadN=()=>NOTES.filter(n=>!n.is_read).length;
+function unread(a){
+  if(!(a.going.some(r=>r.user_id===ME)||a.wait.some(r=>r.user_id===ME)))return 0;
+  const l=READS[a.id]?new Date(READS[a.id]).getTime():0;
+  return MSGS.filter(m=>m.activity_id===a.id&&m.user_id!==ME&&new Date(m.created_at).getTime()>l).length;
+}
+async function markRead(id){
+  const mm=MSGS.filter(m=>m.activity_id===id);if(!mm.length)return;
+  const last=mm[mm.length-1].created_at;if(READS[id]&&new Date(READS[id])>=new Date(last))return;
+  READS[id]=last;
+  await sb.from("message_reads").upsert({user_id:ME,activity_id:id,last_read_at:last},{onConflict:"user_id,activity_id"});
+}
+async function refresh(){
+  if(!ME)return;
+  const since=new Date(Date.now()-36e5).toISOString();
+  const [a,b,c,n,rd]=await Promise.all([
+    sb.from("profiles").select("id,name,photo"),
+    sb.from("activities").select("*").gte("starts_at",since).order("starts_at"),
+    sb.from("participants").select("activity_id,user_id,status,guests,joined_at").order("joined_at"),
+    sb.from("notifications").select("id,text,is_read,created_at").order("created_at",{ascending:false}).limit(50),
+    sb.from("message_reads").select("activity_id,last_read_at").eq("user_id",ME)]);
+  if(a.error||b.error||c.error){toast("Laden fehlgeschlagen. Bitte neu laden.");return}
+  PEOPLE={};a.data.forEach(p=>PEOPLE[p.id]={...p,photo:p.photo||"",c:colr(p.id)});
+  const by={};c.data.forEach(r=>(by[r.activity_id]=by[r.activity_id]||[]).push(r));
+  ACTS=b.data.map(x=>{const ps=by[x.id]||[];return{...x,going:ps.filter(r=>r.status==="going"),wait:ps.filter(r=>r.status==="waitlist")}});
+  NOTES=n.data||[];READS={};(rd.data||[]).forEach(r=>READS[r.activity_id]=r.last_read_at);
+  const ids=ACTS.map(x=>x.id);
+  if(ids.length){const m=await sb.from("messages").select("id,activity_id,user_id,text,created_at").in("activity_id",ids).order("created_at");MSGS=m.data||[]}else MSGS=[];
+  if(chatId)await markRead(chatId);
+  render();
+}
+function card(a){
+  const d=new Date(a.starts_at),own=a.owner_id===ME,my=a.going.find(r=>r.user_id===ME),wi=a.wait.findIndex(r=>r.user_id===ME);
+  const u=used(a),full=!room(a),left=(a.max_people||0)-u,pct=a.max_people?Math.min(100,u/a.max_people*100):100;
+  const dl=a.signup_deadline?new Date(a.signup_deadline):null,closed=dl&&Date.now()>dl.getTime();
+  const stk=a.going.slice(0,6).map(r=>av(r.user_id)+(r.guests?`<i class="av more">+${r.guests}</i>`:"")).join("")+(a.going.length>6?`<i class="av more">+${a.going.length-6}</i>`:"");
+  const bd=(my&&!own?`<span class="b ok">Du bist dabei${my.guests?` (+${my.guests})`:""}</span>`:wi>-1?`<span class="b w">Warteliste · Platz ${wi+1}</span>`:"")+(a.flexible?'<span class="b w">Zeit flexibel</span>':"")+(full&&!my&&wi<0?'<span class="b">Voll</span>':"");
+  const un=unread(a),n=MSGS.filter(m=>m.activity_id===a.id).length,open=chatId===a.id;
+  const chatB=`<button class="btn${open?"":" o"}" data-a="chat" data-id="${a.id}">Chat${un?`<span class="nb">${un}</span>`:(n?` (${n})`:"")}</button>`;
+  const bg=`<button class="btn o" data-a="ask" data-m="g" data-id="${a.id}">Begleitung</button>`;
+  let btn;
+  if(own)btn=`<button class="btn o" data-a="edit" data-id="${a.id}">Bearbeiten</button><button class="btn ${delId===a.id?"bad":"d"}" data-a="${delId===a.id?"del2":"del"}" data-id="${a.id}">${delId===a.id?"Wirklich?":"Absagen"}</button>${chatB}`;
+  else if(my||wi>-1)btn=`${bg}<button class="btn o" data-a="leave" data-id="${a.id}">Abmelden</button>${chatB}`;
+  else btn=(closed?'<button class="btn o" disabled style="opacity:.6">Geschlossen</button>':`<button class="btn" data-a="ask" data-m="j" data-id="${a.id}">${full?"Auf die Warteliste":"Mitmachen"}</button>`)+chatB;
+  let chat="";
+  if(open){
+    const ms=MSGS.filter(m=>m.activity_id===a.id).slice(-60);
+    chat=`<div class="chat"><div class="msgs" id="msgs">${ms.length?ms.map(m=>{const me=m.user_id===ME;return `<div class="mr${me?" me":""}">${me?"":av(m.user_id,"sm")}<div class="m">${me?"":`<b style="color:${P(m.user_id).c}">${esc(P(m.user_id).name)}</b>`}${esc(m.text)}<small>${new Date(m.created_at).toLocaleTimeString("de-DE",{hour:"2-digit",minute:"2-digit"})}</small></div></div>`}).join(""):'<div class="none">Noch keine Nachrichten.</div>'}</div><div class="send"><input data-chat="${a.id}" id="ci-${a.id}" placeholder="Nachricht" maxlength="300" autocomplete="off"><button class="btn" data-a="send" data-id="${a.id}" aria-label="Senden">➤</button></div></div>`;
+  }
+  return `<article class="card glass" style="--pc:${P(a.owner_id).c}"><div class="top"><div class="date"><em>${d.toLocaleDateString("de-DE",{weekday:"short"})}</em><b>${d.getDate()}</b><span>${d.toLocaleDateString("de-DE",{month:"short"})}</span></div>
+  <div class="hd"><h2>${esc(a.title)}</h2><p class="meta">${av(a.owner_id,"sm")} ${esc(P(a.owner_id).name)} · ${hm(d)} Uhr${a.place?" · "+esc(a.place):""}</p><div class="badges">${bd}</div></div></div>
+  <div class="cap"><div class="line"><span class="stk">${stk}</span><span>${a.max_people?`<b>${u}</b> von ${a.max_people} · <span class="${full?"full":"free"}">${full?"voll":left+" frei"}</span>`:`<b>${u}</b> dabei`}</span></div>${a.max_people?`<div class="bar${full?" f":""}"><b style="width:${pct}%"></b></div>`:""}</div>
+  ${dl&&!closed?`<p class="wait">Anmeldung bis ${dl.toLocaleString("de-DE",{weekday:"short",day:"numeric",month:"short",hour:"2-digit",minute:"2-digit"})} Uhr</p>`:""}
+  ${a.wait.length?`<p class="wait">Warteliste: ${a.wait.map(r=>esc(P(r.user_id).name)+(r.guests?" +"+r.guests:"")).join(", ")}</p>`:""}
+  <div class="acts">${btn}</div>${chat}</article>`;
+}
+function render(){
+  document.querySelectorAll(".tab").forEach(b=>b.setAttribute("aria-selected",b.dataset.t===tab));
+  const ci=document.activeElement,keep=ci&&ci.dataset&&ci.dataset.chat?{id:ci.dataset.chat,v:ci.value}:null;
+  const f={all:()=>true,yes:a=>a.going.some(r=>r.user_id===ME),wait:a=>a.wait.some(r=>r.user_id===ME),own:a=>a.owner_id===ME}[tab];
+  const l=ACTS.filter(f);
+  $("list").innerHTML=l.length?l.map(card).join(""):`<div class="empty">${tab==="all"?"Noch nichts geplant.":"Hier ist noch nichts."}</div>`;
+  if(keep){const i=$("ci-"+keep.id);if(i){i.value=keep.v;i.focus()}}
+  const m=$("msgs");if(m)m.scrollTop=m.scrollHeight;
+  const bgr=document.querySelector(".burger");if(bgr)bgr.classList.toggle("dot",unreadN()>0);
+}
+async function send(id){
+  const i=$("ci-"+id),v=i&&i.value.trim();if(!v)return;i.value="";
+  const r=await sb.from("messages").insert({activity_id:id,user_id:ME,text:v});
+  if(r.error){toast(r.error.message);i.value=v;return}
+  await refresh();const j=$("ci-"+id);if(j)j.focus();
+}
+function menu(){
+  const nu=unreadN();
+  openPane("Menü",`<div class="mi"><div class="mg"><button data-a="profile"><span>Mein Profil</span><i class="chev">›</i></button><button data-a="notes"><span>Benachrichtigungen${nu?`<span class="nb">${nu}</span>`:""}</span><i class="chev">›</i></button></div><div class="mg"><button class="dg" data-a="logout"><span>Abmelden</span></button></div></div>`);
+}
+function notes(){
+  openPane("Benachrichtigungen",NOTES.length?NOTES.map(n=>`<div class="fr"><span>${esc(n.text)}<br><small>${new Date(n.created_at).toLocaleString("de-DE",{day:"numeric",month:"numeric",hour:"2-digit",minute:"2-digit"})}</small></span></div>`).join(""):'<div class="none">Keine Benachrichtigungen.</div>',menu);
+  if(unreadN()){sb.from("notifications").update({is_read:true}).eq("user_id",ME).eq("is_read",false).then(()=>{NOTES.forEach(n=>n.is_read=true);render()})}
+}
+function openCreate(a){
+  editId=a?a.id:null;
+  const s=$("sheet");
+  s.querySelector(".ph h3").textContent=a?"Aktivität bearbeiten":"Neue Aktivität";
+  s.querySelector('[data-a="create"]').textContent=a?"Änderungen speichern":"Aktivität erstellen";
+  ["c-title","c-place","c-max","c-date","c-dd"].forEach(i=>$(i).value="");
+  $("c-err").textContent="";$("c-flex").checked=false;$("c-open").checked=false;$("c-max").disabled=false;
+  $("c-dd").min=ymd(new Date());$("c-dd").max="";
+  if(a){
+    const st=new Date(a.starts_at),my=a.going.find(r=>r.user_id===ME);
+    $("c-title").value=a.title;$("c-place").value=a.place||"";$("c-date").min="";$("c-date").value=ymd(st);
+    times($("c-time"),ymd(st),null,null,hm(st));
+    $("c-flex").checked=a.flexible;$("c-open").checked=!a.max_people;$("c-max").disabled=!a.max_people;if(a.max_people)$("c-max").value=a.max_people;
+    cg=my?my.guests:0;dle=!!a.signup_deadline;$("c-dd").max=ymd(st);
+    if(a.signup_deadline){const d=new Date(a.signup_deadline);$("c-dd").value=ymd(d);times($("c-dt"),ymd(d),null,st,hm(d))}else times($("c-dt"),"",null,null,"");
+  }else{
+    cg=0;dle=false;$("c-date").min=ymd(minStart());times($("c-time"),"",null,null,"");times($("c-dt"),"",null,null,"");
+  }
+  document.querySelectorAll("#c-g button").forEach(b=>b.setAttribute("aria-pressed",+b.dataset.cg===cg));
+  s.classList.remove("closing");s.classList.add("open");s.querySelector(".pb").scrollTop=0;
+}
+async function create(){
+  const e=$("c-err");e.textContent="";
+  const title=$("c-title").value.trim(),date=$("c-date").value,time=$("c-time").value,open=$("c-open").checked,max=open?null:parseInt($("c-max").value,10),dd=$("c-dd").value,dt=$("c-dt").value;
+  const orig=editId?ACTS.find(x=>x.id===editId):null;
+  if(!title){e.textContent="Gib einen Titel ein.";return}
+  if(!date||!time){e.textContent="Wähle Datum und Uhrzeit.";return}
+  const st=new Date(date+"T"+time);
+  if(st<new Date(Date.now()+72e5)&&!(orig&&new Date(orig.starts_at).getTime()===st.getTime())){e.textContent="Der Termin muss mindestens 2 Stunden in der Zukunft liegen.";return}
+  if(!open&&!(max>=2&&max<=50)){e.textContent="Gib die Personenzahl an oder wähle Kein Limit.";return}
+  if(!!dd!==!!dt){e.textContent="Wähle Datum und Uhrzeit für den Anmeldeschluss.";return}
+  const dl=dd&&dt?new Date(dd+"T"+dt):null;
+  if(dl&&dl>=st){e.textContent="Der Anmeldeschluss muss vor dem Termin liegen.";return}
+  const place=$("c-place").value.trim(),flex=$("c-flex").checked;
+  if(orig){
+    const r=await sb.from("activities").update({title,starts_at:st.toISOString(),flexible:flex,place,max_people:max,signup_deadline:dl?dl.toISOString():null}).eq("id",editId).select("id");
+    if(r.error){e.textContent=r.error.message;return}
+    if(!r.data||!r.data.length){e.textContent="Das Speichern ist nicht erlaubt.";return}
+    const my=orig.going.find(x=>x.user_id===ME);
+    if(my&&my.guests!==cg){const g=await sb.rpc("change_guests",{p_activity:editId,p_guests:cg});if(g.error){e.textContent=g.error.message;await refresh();return}}
+    closeAnim($("sheet"));toast("Änderungen gespeichert.");await refresh();return;
+  }
+  const r=await sb.rpc("create_activity",{p_title:title,p_starts:st.toISOString(),p_flexible:flex,p_place:place,p_max:max,p_deadline:dl?dl.toISOString():null,p_visibility:"all",p_visible_to:null,p_owner_guests:cg,p_options:null});
+  if(r.error){e.textContent=r.error.message;return}
+  closeAnim($("sheet"));toast("Aktivität erstellt.");await refresh();
+}
+document.addEventListener("click",async e=>{
+  const t=e.target.closest("button");if(!t||!t.dataset.a||busy2)return;
+  const a=t.dataset.a,id=t.dataset.id;
+  if(!["chat","send","edit","notes"].includes(a))return;
+  busy2=true;
+  try{
+    if(a==="chat"){chatId=chatId===id?null:id;if(chatId)await markRead(chatId);render();if(chatId){const i=$("ci-"+id);if(i)i.focus()}}
+    else if(a==="send")await send(id);
+    else if(a==="edit")openCreate(ACTS.find(x=>x.id===id));
+    else if(a==="notes")notes();
+  }finally{busy2=false}
+});
+document.addEventListener("keydown",e=>{if(e.key==="Enter"&&e.target.dataset&&e.target.dataset.chat){e.preventDefault();send(e.target.dataset.chat)}});
+setInterval(()=>{if(chatId&&!document.hidden)refresh()},8000);
+
 </script>
 </body>
 </html>
