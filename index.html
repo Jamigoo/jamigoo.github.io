@@ -156,7 +156,7 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--brand);outline-
 
 .view{display:none}.view.on{display:block}
 .auth{max-width:420px;margin:0 auto;padding:56px 18px}.sub2{color:var(--mute);margin:12px 0 24px}
-.tabs{grid-template-columns:repeat(4,1fr);gap:6px}.tab{grid-column:auto!important;padding:10px 2px;font-size:13.5px}
+
 </style>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.81.1/dist/umd/supabase.js"></script>
 </head>
@@ -169,7 +169,7 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--brand);outline-
       <button class="burger" data-a="menu" aria-label="Menü"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
     </div>
     <div class="tabs" role="tablist">
-      <button class="tab" data-t="all">Alle</button><button class="tab" data-t="yes">Zugesagt</button><button class="tab" data-t="wait">Warteliste</button><button class="tab" data-t="own">Meine</button>
+      <button class="tab" data-t="all">Alle</button><button class="tab" data-t="yes">Zugesagt</button><button class="tab" data-t="wait">Warteliste</button><button class="tab" data-t="own">Meine</button><button class="tab" data-t="fr">Freunde</button>
     </div>
     <div id="list"></div>
   </div>
@@ -183,11 +183,13 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--brand);outline-
     <label>Titel<input id="c-title" maxlength="60"></label>
     <div class="row"><label>Datum<input id="c-date" type="date"></label><label>Uhrzeit<select id="c-time"></select></label></div>
     <label class="sw"><input type="checkbox" id="c-flex"><span>Termin flexibel</span></label>
+    <div id="pollbox" class="pbx" hidden><div class="pbh"><b>Terminvorschläge</b><span class="pbc" id="pcnt">0</span></div><div class="pbs">Dein Wunschtermin oben zählt automatisch mit.</div><div id="pols"></div><div class="pbn">Neuer Vorschlag</div><div class="padd"><input id="fp-d" type="date" aria-label="Datum"><select id="fp-t" aria-label="Uhrzeit"></select><button type="button" class="pplus" data-a="fpadd" aria-label="Vorschlag hinzufügen">+</button></div></div>
     <div class="row"><label>Anmeldeschluss<input id="c-dd" type="date"></label><label>Uhrzeit<select id="c-dt"></select></label></div>
     <label>Ort<input id="c-place" maxlength="60"></label>
     <div class="row" style="align-items:flex-end"><label>Max. Personen<input id="c-max" type="number" min="2" max="50"></label><label class="sw" style="flex:none;height:48px"><input type="checkbox" id="c-open"><span>Kein Limit</span></label></div>
     <div class="lab">Meine Begleitung</div>
     <div class="seg" id="c-g"><button type="button" data-cg="0" aria-pressed="true">Allein</button><button type="button" data-cg="1" aria-pressed="false">+1</button><button type="button" data-cg="2" aria-pressed="false">+2</button></div>
+    <div class="lab" style="margin-top:6px">Sichtbar für</div><div class="seg" id="c-v"><button type="button" data-vm="all" aria-pressed="true">Alle</button><button type="button" data-vm="fr" aria-pressed="false">Freunde</button><button type="button" data-vm="sel" aria-pressed="false">Auswahl</button></div><div id="c-vl" hidden></div>
     <p class="err" id="c-err"></p>
   </div>
   <div class="pf"><button class="btn" data-a="create" style="width:100%">Aktivität erstellen</button></div>
@@ -250,7 +252,7 @@ sb.auth.onAuthStateChange((ev,s)=>{setTimeout(()=>{if(s&&s.user)start(s.user);el
 async function refresh(){
   if(!ME)return;
   const [a,b,c]=await Promise.all([
-    sb.from("profiles").select("id,name,photo"),
+    sb.from("profiles").select("id,name,photo,is_admin"),
     sb.from("activities").select("*").gte("starts_at",new Date(Date.now()-36e5).toISOString()).order("starts_at"),
     sb.from("participants").select("activity_id,user_id,status,guests,joined_at").order("joined_at")]);
   if(a.error||b.error||c.error){toast("Laden fehlgeschlagen. Bitte neu laden.");return}
@@ -283,7 +285,7 @@ function card(a){
 }
 function render(){
   document.querySelectorAll(".tab").forEach(b=>b.setAttribute("aria-selected",b.dataset.t===tab));
-  const f={all:()=>true,yes:a=>a.going.some(r=>r.user_id===ME),wait:a=>a.wait.some(r=>r.user_id===ME),own:a=>a.owner_id===ME}[tab];
+  const f={all:()=>true,yes:a=>a.going.some(r=>r.user_id===ME),wait:a=>a.wait.some(r=>r.user_id===ME),own:a=>a.owner_id===ME,fr:a=>FR.has(a.owner_id)}[tab];
   const l=ACTS.filter(f);
   $("list").innerHTML=l.length?l.map(card).join(""):`<div class="empty">${tab==="all"?"Noch nichts geplant.":"Hier ist noch nichts."}</div>`;
 }
@@ -412,7 +414,7 @@ async function refresh(){
   if(!ME)return;
   const since=new Date(Date.now()-36e5).toISOString();
   const [a,b,c,n,rd]=await Promise.all([
-    sb.from("profiles").select("id,name,photo"),
+    sb.from("profiles").select("id,name,photo,is_admin"),
     sb.from("activities").select("*").gte("starts_at",since).order("starts_at"),
     sb.from("participants").select("activity_id,user_id,status,guests,joined_at").order("joined_at"),
     sb.from("notifications").select("id,text,is_read,created_at").order("created_at",{ascending:false}).limit(50),
@@ -432,8 +434,8 @@ function card(a){
   const u=used(a),full=!room(a),left=(a.max_people||0)-u,pct=a.max_people?Math.min(100,u/a.max_people*100):100;
   const dl=a.signup_deadline?new Date(a.signup_deadline):null,closed=dl&&Date.now()>dl.getTime();
   const stk=a.going.slice(0,6).map(r=>av(r.user_id)+(r.guests?`<i class="av more">+${r.guests}</i>`:"")).join("")+(a.going.length>6?`<i class="av more">+${a.going.length-6}</i>`:"");
-  const bd=(my&&!own?`<span class="b ok">Du bist dabei${my.guests?` (+${my.guests})`:""}</span>`:wi>-1?`<span class="b w">Warteliste · Platz ${wi+1}</span>`:"")+(a.flexible?'<span class="b w">Zeit flexibel</span>':"")+(full&&!my&&wi<0?'<span class="b">Voll</span>':"");
-  const un=unread(a),n=MSGS.filter(m=>m.activity_id===a.id).length,open=chatId===a.id;
+  const bd=(my&&!own?`<span class="b ok">Du bist dabei${my.guests?` (+${my.guests})`:""}</span>`:wi>-1?`<span class="b w">Warteliste · Platz ${wi+1}</span>`:"")+(a.flexible?'<span class="b w">Zeit flexibel</span>':"")+(a.visibility==="selected"&&own?'<span class="b">Privat</span>':"")+(full&&!my&&wi<0?'<span class="b">Voll</span>':"");
+  const pl=POLLS[a.id]||[],pollrow=a.flexible&&(own||pl.length)?`<button class="pollrow" data-a="poll" data-id="${a.id}"><span>${pl.length?"Terminabstimmung · "+pl.length+" Vorschläge":"Terminvorschläge machen"}</span><span>›</span></button>`:"";const un=unread(a),n=MSGS.filter(m=>m.activity_id===a.id).length,open=chatId===a.id;
   const chatB=`<button class="btn${open?"":" o"}" data-a="chat" data-id="${a.id}">Chat${un?`<span class="nb">${un}</span>`:(n?` (${n})`:"")}</button>`;
   const bg=`<button class="btn o" data-a="ask" data-m="g" data-id="${a.id}">Begleitung</button>`;
   let btn;
@@ -447,7 +449,7 @@ function card(a){
   }
   return `<article class="card glass" style="--pc:${P(a.owner_id).c}"><div class="top"><div class="date"><em>${d.toLocaleDateString("de-DE",{weekday:"short"})}</em><b>${d.getDate()}</b><span>${d.toLocaleDateString("de-DE",{month:"short"})}</span></div>
   <div class="hd"><h2>${esc(a.title)}</h2><p class="meta">${av(a.owner_id,"sm")} ${esc(P(a.owner_id).name)} · ${hm(d)} Uhr${a.place?" · "+esc(a.place):""}</p><div class="badges">${bd}</div></div></div>
-  <div class="cap"><div class="line"><span class="stk">${stk}</span><span>${a.max_people?`<b>${u}</b> von ${a.max_people} · <span class="${full?"full":"free"}">${full?"voll":left+" frei"}</span>`:`<b>${u}</b> dabei`}</span></div>${a.max_people?`<div class="bar${full?" f":""}"><b style="width:${pct}%"></b></div>`:""}</div>
+  ${pollrow}<div class="cap"><div class="line"><button class="stkb" data-a="people" data-id="${a.id}" aria-label="Wer ist dabei?"><span class="stk">${stk}</span><span>›</span></button><span>${a.max_people?`<b>${u}</b> von ${a.max_people} · <span class="${full?"full":"free"}">${full?"voll":left+" frei"}</span>`:`<b>${u}</b> dabei`}</span></div>${a.max_people?`<div class="bar${full?" f":""}"><b style="width:${pct}%"></b></div>`:""}</div>
   ${dl&&!closed?`<p class="wait">Anmeldung bis ${dl.toLocaleString("de-DE",{weekday:"short",day:"numeric",month:"short",hour:"2-digit",minute:"2-digit"})} Uhr</p>`:""}
   ${a.wait.length?`<p class="wait">Warteliste: ${a.wait.map(r=>esc(P(r.user_id).name)+(r.guests?" +"+r.guests:"")).join(", ")}</p>`:""}
   <div class="acts">${btn}</div>${chat}</article>`;
@@ -455,7 +457,7 @@ function card(a){
 function render(){
   document.querySelectorAll(".tab").forEach(b=>b.setAttribute("aria-selected",b.dataset.t===tab));
   const ci=document.activeElement,keep=ci&&ci.dataset&&ci.dataset.chat?{id:ci.dataset.chat,v:ci.value}:null;
-  const f={all:()=>true,yes:a=>a.going.some(r=>r.user_id===ME),wait:a=>a.wait.some(r=>r.user_id===ME),own:a=>a.owner_id===ME}[tab];
+  const f={all:()=>true,yes:a=>a.going.some(r=>r.user_id===ME),wait:a=>a.wait.some(r=>r.user_id===ME),own:a=>a.owner_id===ME,fr:a=>FR.has(a.owner_id)}[tab];
   const l=ACTS.filter(f);
   $("list").innerHTML=l.length?l.map(card).join(""):`<div class="empty">${tab==="all"?"Noch nichts geplant.":"Hier ist noch nichts."}</div>`;
   if(keep){const i=$("ci-"+keep.id);if(i){i.value=keep.v;i.focus()}}
@@ -509,16 +511,16 @@ async function create(){
   if(!!dd!==!!dt){e.textContent="Wähle Datum und Uhrzeit für den Anmeldeschluss.";return}
   const dl=dd&&dt?new Date(dd+"T"+dt):null;
   if(dl&&dl>=st){e.textContent="Der Anmeldeschluss muss vor dem Termin liegen.";return}
-  const place=$("c-place").value.trim(),flex=$("c-flex").checked;
+  const place=$("c-place").value.trim(),flex=$("c-flex").checked;const VP=visPick();if(VP.err){e.textContent=VP.err;return}
   if(orig){
-    const r=await sb.from("activities").update({title,starts_at:st.toISOString(),flexible:flex,place,max_people:max,signup_deadline:dl?dl.toISOString():null}).eq("id",editId).select("id");
+    const r=await sb.from("activities").update({title,starts_at:st.toISOString(),flexible:flex,place,max_people:max,signup_deadline:dl?dl.toISOString():null,visibility:VP.v}).eq("id",editId).select("id");
     if(r.error){e.textContent=r.error.message;return}
     if(!r.data||!r.data.length){e.textContent="Das Speichern ist nicht erlaubt.";return}
     const my=orig.going.find(x=>x.user_id===ME);
     if(my&&my.guests!==cg){const g=await sb.rpc("change_guests",{p_activity:editId,p_guests:cg});if(g.error){e.textContent=g.error.message;await refresh();return}}
-    closeAnim($("sheet"));toast("Änderungen gespeichert.");await refresh();return;
+    await saveVis(editId,VP);closeAnim($("sheet"));toast("Änderungen gespeichert.");await refresh();return;
   }
-  const r=await sb.rpc("create_activity",{p_title:title,p_starts:st.toISOString(),p_flexible:flex,p_place:place,p_max:max,p_deadline:dl?dl.toISOString():null,p_visibility:"all",p_visible_to:null,p_owner_guests:cg,p_options:null});
+  const r=await sb.rpc("create_activity",{p_title:title,p_starts:st.toISOString(),p_flexible:flex,p_place:place,p_max:max,p_deadline:dl?dl.toISOString():null,p_visibility:VP.v,p_visible_to:VP.to,p_owner_guests:cg,p_options:flex&&fpOpts.length?fpOpts:null});
   if(r.error){e.textContent=r.error.message;return}
   closeAnim($("sheet"));toast("Aktivität erstellt.");await refresh();
 }
@@ -536,6 +538,174 @@ document.addEventListener("click",async e=>{
 });
 document.addEventListener("keydown",e=>{if(e.key==="Enter"&&e.target.dataset&&e.target.dataset.chat){e.preventDefault();send(e.target.dataset.chat)}});
 setInterval(()=>{if(chatId&&!document.hidden)refresh()},8000);
+
+
+/* ===== Runde 3-5: Freunde, Sichtbarkeit, Terminabstimmung, Menü, Admin ===== */
+let FR=new Set(),POLLS={},VIS={},PAST=[],paneCtx=null,pastId=null,pollId=null,fpOpts=[],vmode="all",busy3=false,delArm=false;
+const nm=id=>esc(P(id).name);
+async function loadExtra(){
+  const [f,po,pv,vt]=await Promise.all([
+    sb.from("friendships").select("friend_id").eq("user_id",ME),
+    sb.from("poll_options").select("id,activity_id,option_at").order("option_at"),
+    sb.from("poll_votes").select("option_id,user_id"),
+    sb.from("activity_visible_to").select("activity_id,user_id")]);
+  FR=new Set((f.data||[]).map(r=>r.friend_id));
+  const vv={};(pv.data||[]).forEach(r=>(vv[r.option_id]=vv[r.option_id]||[]).push(r.user_id));
+  POLLS={};(po.data||[]).forEach(o=>(POLLS[o.activity_id]=POLLS[o.activity_id]||[]).push({id:o.id,at:o.option_at,v:vv[o.id]||[]}));
+  VIS={};(vt.data||[]).forEach(r=>(VIS[r.activity_id]=VIS[r.activity_id]||[]).push(r.user_id));
+}
+const _refresh=refresh;
+refresh=async function(){if(!ME)return;await loadExtra();await _refresh()};
+
+/* Menü */
+function menu(){
+  const nu=unreadN(),adm=P(ME).is_admin,it=(a,l,x="")=>`<button data-a="${a}"><span>${l}${x}</span><i class="chev">›</i></button>`;
+  openPane("Menü",`<div class="mi"><div class="mg">${it("profile","Mein Profil")}${it("allp","Alle Profile")}${it("notes","Benachrichtigungen",nu?`<span class="nb">${nu}</span>`:"")}${it("past","Vergangene Aktivitäten")}</div><div class="mg">${adm?it("invites","Einladungen"):""}${it("feedback","Feedback")}${it("legal","Datenschutz und Impressum")}</div><div class="mg"><button class="dg" data-a="logout"><span>Abmelden</span></button><button class="dg" data-a="delconf"><span>Konto löschen</span></button></div></div>`);
+}
+/* Profile und Freunde */
+async function toggleFriend(id){
+  if(FR.has(id)){const r=await sb.from("friendships").delete().eq("user_id",ME).eq("friend_id",id);if(r.error){toast(r.error.message);return}FR.delete(id)}
+  else{const r=await sb.from("friendships").insert({user_id:ME,friend_id:id});if(r.error){toast(r.error.message);return}FR.add(id)}
+  render();
+}
+function keepScroll(fn){const b=$("pbody").querySelector(".pb"),s=b?b.scrollTop:0;fn();const c=$("pbody").querySelector(".pb");if(c)c.scrollTop=s}
+function person(id,back){
+  if(id===ME){profile();return}
+  const p=P(id),f=FR.has(id);
+  openPane("Profil",`<div class="pcard">${av(id,"xxl")}<h2 class="pn">${esc(p.name)}</h2>${f?'<span class="b ok">Freund</span>':""}</div><button class="btn${f?" o":""}" data-a="pfr" data-id="${id}" style="width:100%">${f?"Freund entfernen":"Als Freund markieren"}</button>`,back);
+}
+function allProfiles(){
+  paneCtx=allProfiles;
+  const ot=Object.values(PEOPLE).filter(p=>p.id!==ME).sort((a,b)=>a.name.localeCompare(b.name,"de")),fr=ot.filter(p=>FR.has(p.id)),re=ot.filter(p=>!FR.has(p.id));
+  const row=p=>`<div class="fr" data-p="${p.id}">${av(p.id)}<span>${esc(p.name)}</span><button class="star" data-a="fstar" data-id="${p.id}" aria-pressed="${FR.has(p.id)}" aria-label="Als Freund markieren">${FR.has(p.id)?"★":"☆"}</button></div>`;
+  openPane("Alle Profile",`<div class="lab">Freunde</div>${fr.length?fr.map(row).join(""):'<div class="none">Noch keine Freunde markiert.</div>'}<div class="lab" style="margin-top:14px">Weitere Profile</div>${re.length?re.map(row).join(""):'<div class="none">Keine weiteren Profile.</div>'}`,menu);
+}
+function people(id){
+  const a=ACTS.find(x=>x.id===id);if(!a)return;paneCtx=()=>people(id);
+  const row=(r,i)=>`<div class="fr" data-p="${r.user_id}">${av(r.user_id)}<span>${nm(r.user_id)}${r.guests?" +"+r.guests:""}${r.user_id===a.owner_id?" <small>Organisator</small>":""}</span>${i!=null?`<small>Platz ${i+1}</small>`:""}</div>`;
+  openPane(esc(a.title),`<div class="lab">Zugesagt · ${used(a)}${a.max_people?" von "+a.max_people:""}</div>${a.going.map(r=>row(r)).join("")}${a.wait.length?`<div class="lab" style="margin-top:14px">Warteliste</div>`+a.wait.map((r,i)=>row(r,i)).join(""):""}`);
+}
+/* Vergangene Aktivitäten */
+async function past(){
+  paneCtx=past;
+  const r=await sb.from("activities").select("*").lt("starts_at",new Date(Date.now()-36e5).toISOString()).order("starts_at",{ascending:false}).limit(30);
+  const l=r.data||[];let pp=[];
+  if(l.length){const q=await sb.from("participants").select("activity_id,user_id,guests").in("activity_id",l.map(x=>x.id)).eq("status","going");pp=q.data||[]}
+  PAST=l.map(a=>({...a,going:pp.filter(x=>x.activity_id===a.id)}));
+  openPane("Vergangene Aktivitäten",PAST.length?PAST.map(a=>{const d=new Date(a.starts_at);return `<button class="fr prow" data-a="pdet" data-id="${a.id}">${av(a.owner_id)}<span>${esc(a.title)}<br><small>${fmtD(d)} · ${hm(d)} Uhr · ${a.going.some(x=>x.user_id===ME)?"Du warst dabei":nm(a.owner_id)}</small></span><i class="chev">›</i></button>`}).join(""):'<div class="none">Noch keine vergangenen Aktivitäten.</div>',menu);
+}
+function pdet(id){
+  const a=PAST.find(x=>x.id===id);if(!a)return;pastId=id;paneCtx=()=>pdet(id);const d=new Date(a.starts_at);
+  openPane(esc(a.title),`<p class="dsub">${d.toLocaleDateString("de-DE",{weekday:"long",day:"numeric",month:"long",year:"numeric"})}, ${hm(d)} Uhr${a.place?"<br>"+esc(a.place):""}</p><div class="lab">Dabei waren · ${a.going.reduce((s,r)=>s+1+r.guests,0)}</div>${a.going.map(r=>`<div class="fr" data-p="${r.user_id}">${av(r.user_id)}<span>${nm(r.user_id)}${r.guests?" +"+r.guests:""}${r.user_id===a.owner_id?" <small>Organisator</small>":""}${r.user_id===ME?" <small>Du</small>":""}</span>${r.user_id===ME?"":`<button class="star" data-a="pstar" data-id="${r.user_id}" aria-pressed="${FR.has(r.user_id)}" aria-label="Als Freund markieren">${FR.has(r.user_id)?"★":"☆"}</button>`}</div>`).join("")}`,past);
+}
+/* Terminabstimmung */
+function poll(id){
+  const a=ACTS.find(x=>x.id===id);if(!a)return;pollId=id;paneCtx=()=>poll(id);
+  const own=a.owner_id===ME,o=POLLS[id]||[],best=Math.max(0,...o.map(x=>x.v.length));
+  openPane("Terminabstimmung",`<p class="dsub">${esc(a.title)}</p>${!o.length&&own?'<p class="none" style="text-align:left">Schlag mehrere Termine vor. Dein Wunschtermin kommt automatisch dazu.</p>':""}${o.map(x=>{const d=new Date(x.at),me=x.v.includes(ME);return `<div class="po${best&&x.v.length===best?" top":""}"><div class="pr"><div class="pt"><b>${fmtD(d)}</b> · ${hm(d)} Uhr${x.v.length?`<div class="stk">${x.v.map(u=>av(u,"sm")).join("")}</div>`:""}</div><button class="btn${me?"":" o"}" style="flex:none;min-width:96px" data-a="pvote" data-o="${x.id}">${me?"✓ ":""}Passt · ${x.v.length}</button></div>${own?`<div class="pa"><button class="btn" data-a="pset" data-o="${x.id}">Festlegen</button><button class="btn o" data-a="pdel" data-o="${x.id}">Entfernen</button></div>`:""}</div>`}).join("")}${own?`<div class="lab" style="margin-top:14px">Neuer Vorschlag</div><div class="padd"><input id="po-d" type="date" min="${ymd(minStart())}" aria-label="Datum"><select id="po-t" aria-label="Uhrzeit"></select><button class="pplus" data-a="padd" aria-label="Vorschlag hinzufügen">+</button></div>`:""}`);
+  if(own)times($("po-t"),"",null,null,"");
+}
+/* Admin: Einladungen */
+const inviteLink=c=>location.origin+"/?invite="+c;
+async function copyLink(c){try{await navigator.clipboard.writeText(inviteLink(c));toast("Einladungslink kopiert.")}catch(e){prompt("Link kopieren:",inviteLink(c))}}
+async function invites(){
+  paneCtx=invites;
+  const r=await sb.from("invites").select("code,note,max_uses,uses,created_at").order("created_at",{ascending:false}).limit(50),l=r.data||[];
+  openPane("Einladungen",`<div class="lab">Neue Einladung (Name der Person)</div><div class="padd"><input id="iv-n" maxlength="30" aria-label="Name der Person"><button class="pplus" data-a="invnew" aria-label="Einladung erstellen">+</button></div><div class="lab" style="margin-top:18px">Bisherige Einladungen</div>${l.length?l.map(i=>`<div class="fr"><span>${esc(i.note||"–")}<br><small>${i.uses>=i.max_uses?"eingelöst":"offen"} · ${esc(i.code)}</small></span>${i.uses<i.max_uses?`<button class="btn o" style="flex:none;min-width:0;padding:8px 14px" data-a="invcopy" data-code="${esc(i.code)}">Link</button>`:""}</div>`).join(""):'<div class="none">Noch keine Einladungen.</div>'}`,menu);
+}
+/* Formular: Sichtbarkeit und Terminvorschläge */
+function setVm(m){vmode=m;document.querySelectorAll("#c-v button").forEach(b=>b.setAttribute("aria-pressed",b.dataset.vm===m));$("c-vl").hidden=m!=="sel"}
+function buildVl(chk){
+  const ot=Object.values(PEOPLE).filter(p=>p.id!==ME).sort((a,b)=>(FR.has(b.id)-FR.has(a.id))||a.name.localeCompare(b.name,"de"));
+  $("c-vl").innerHTML=ot.map(p=>`<label class="vp"><input type="checkbox" value="${p.id}"${chk.includes(p.id)?" checked":""}>${av(p.id)}${esc(p.name)}${FR.has(p.id)?" ★":""}</label>`).join("")||'<div class="none">Noch keine anderen Profile.</div>';
+}
+function visPick(){
+  if(vmode==="fr"){const to=[...FR];return to.length?{v:"selected",to}:{err:"Du hast noch keine Freunde markiert."}}
+  if(vmode==="sel"){const to=[...document.querySelectorAll("#c-vl input:checked")].map(i=>i.value);return to.length?{v:"selected",to}:{err:"Wähle mindestens eine Person."}}
+  return{v:"all",to:null};
+}
+async function saveVis(id,VP){
+  await sb.from("activity_visible_to").delete().eq("activity_id",id);
+  if(VP.v==="selected"&&VP.to.length)await sb.from("activity_visible_to").insert(VP.to.map(u=>({activity_id:id,user_id:u})));
+}
+function renderFp(){
+  $("pcnt").textContent=fpOpts.length;
+  $("pols").innerHTML=(fpOpts.length?"":'<div class="none" style="padding:4px 0 2px">Noch keine Vorschläge</div>')+fpOpts.map((x,i)=>{const d=new Date(x);return `<div class="fpi"><span>${fmtD(d)} · ${hm(d)} Uhr</span><button type="button" data-a="fpx" data-i="${i}" aria-label="Entfernen">✕</button></div>`}).join("");
+}
+function syncFp(){$("pollbox").hidden=!($("c-flex").checked&&!editId)}
+const _oc=openCreate;
+openCreate=function(a){
+  _oc(a);fpOpts=[];renderFp();$("fp-d").min=ymd(minStart());$("fp-d").value="";times($("fp-t"),"",null,null,"");
+  buildVl(a?VIS[a.id]||[]:[]);setVm(a&&a.visibility==="selected"?"sel":"all");syncFp();
+};
+document.addEventListener("change",e=>{
+  const i=e.target.id;
+  if(i==="c-flex")syncFp();
+  else if(i==="fp-d")times($("fp-t"),$("fp-d").value,minStart(),null,"");
+  else if(i==="po-d")times($("po-t"),$("po-d").value,minStart(),null,"");
+});
+/* Klicks */
+const A3=new Set(["people","poll","pvote","padd","pset","pdel","allp","fstar","pfr","past","pdet","pstar","feedback","fbsend","legal","invites","invnew","invcopy","delconf","delacc","fpadd","fpx"]);
+document.addEventListener("click",async e=>{
+  const row=e.target.closest("#pane [data-p]");
+  if(row&&!e.target.closest("button")){person(row.dataset.p,paneCtx);return}
+  const t=e.target.closest("button");if(!t)return;
+  if(t.dataset.vm){setVm(t.dataset.vm);return}
+  const a=t.dataset.a,id=t.dataset.id;if(!a||!A3.has(a)||busy3)return;
+  busy3=true;
+  try{
+    if(a==="people")people(id);
+    else if(a==="poll")poll(id);
+    else if(a==="pvote"){
+      const o=(POLLS[pollId]||[]).find(x=>x.id===t.dataset.o);if(!o)return;
+      const r=o.v.includes(ME)?await sb.from("poll_votes").delete().eq("option_id",o.id).eq("user_id",ME):await sb.from("poll_votes").insert({option_id:o.id,user_id:ME});
+      if(r.error){toast(r.error.message);return}
+      await refresh();keepScroll(()=>poll(pollId));
+    }
+    else if(a==="padd"){
+      const d=$("po-d").value,tm=$("po-t").value;if(!d||!tm){toast("Wähle Datum und Uhrzeit.");return}
+      const r=await sb.rpc("add_poll_option",{p_activity:pollId,p_at:new Date(d+"T"+tm).toISOString()});
+      if(r.error){toast(r.error.message);return}
+      await refresh();keepScroll(()=>poll(pollId));toast("Vorschlag hinzugefügt.");
+    }
+    else if(a==="pset"){const r=await sb.rpc("set_poll_winner",{p_option:t.dataset.o});if(r.error){toast(r.error.message);return}closeAnim($("pane"));toast("Termin festgelegt.");await refresh()}
+    else if(a==="pdel"){const r=await sb.from("poll_options").delete().eq("id",t.dataset.o);if(r.error){toast(r.error.message);return}await refresh();keepScroll(()=>poll(pollId))}
+    else if(a==="allp")allProfiles();
+    else if(a==="fstar"){await toggleFriend(id);keepScroll(allProfiles)}
+    else if(a==="pfr"){await toggleFriend(id);person(id,backFn)}
+    else if(a==="past")await past();
+    else if(a==="pdet")pdet(id);
+    else if(a==="pstar"){await toggleFriend(id);keepScroll(()=>pdet(pastId))}
+    else if(a==="feedback")openPane("Feedback",`<textarea id="fb" rows="4" maxlength="500"></textarea><button class="btn" data-a="fbsend" style="width:100%">Senden</button>`,menu);
+    else if(a==="fbsend"){
+      const v=$("fb").value.trim();if(!v){toast("Bitte einen Text eingeben.");return}
+      const l=document.createElement("a");l.href="mailto:jamigoo@web.de?subject="+encodeURIComponent("Jamigoo Feedback")+"&body="+encodeURIComponent(v+"\n\nVon: "+P(ME).name);l.click();
+      closeAnim($("pane"));toast("Bitte im E-Mail-Programm noch auf Senden tippen.");
+    }
+    else if(a==="legal")openPane("Datenschutz und Impressum",'<p class="none" style="text-align:left">Die endgültigen Texte folgen, bevor weitere Personen eingeladen werden.</p>',menu);
+    else if(a==="invites")await invites();
+    else if(a==="invnew"){
+      const n=$("iv-n").value.trim();if(!n){toast("Bitte den Namen der Person eingeben.");return}
+      const code=Array.from(crypto.getRandomValues(new Uint8Array(10)),b=>"ABCDEFGHJKLMNPQRSTUVWXYZ23456789"[b%32]).join("");
+      const r=await sb.from("invites").insert({code,note:n,max_uses:1,created_by:ME});
+      if(r.error){toast(r.error.message);return}
+      await invites();await copyLink(code);
+    }
+    else if(a==="invcopy")await copyLink(t.dataset.code);
+    else if(a==="delconf"){delArm=false;openPane("Konto löschen",`<p class="none" style="text-align:left">Dein Profil, deine Aktivitäten, Zusagen und Nachrichten werden endgültig gelöscht.</p><button class="btn d" data-a="delacc" style="width:100%">Konto löschen</button>`,menu)}
+    else if(a==="delacc"){
+      if(!delArm){delArm=true;t.textContent="Wirklich endgültig löschen?";t.className="btn bad";return}
+      const r=await sb.rpc("delete_my_account");if(r.error){toast(r.error.message);return}
+      closeAnim($("pane"));await sb.auth.signOut({scope:"local"});toast("Konto gelöscht.");
+    }
+    else if(a==="fpadd"){
+      const d=$("fp-d").value,tm=$("fp-t").value;if(!d||!tm){toast("Wähle Datum und Uhrzeit für den Vorschlag.");return}
+      const x=new Date(d+"T"+tm).toISOString();if(fpOpts.includes(x)){toast("Diesen Vorschlag gibt es schon.");return}
+      fpOpts.push(x);fpOpts.sort();renderFp();$("fp-d").value="";times($("fp-t"),"",null,null,"");
+    }
+    else if(a==="fpx"){fpOpts.splice(+t.dataset.i,1);renderFp()}
+  }finally{busy3=false}
+});
 
 </script>
 </body>
