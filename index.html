@@ -157,6 +157,27 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--brand);outline-
 .view{display:none}.view.on{display:block}
 .auth{max-width:420px;margin:0 auto;padding:56px 18px}.sub2{color:var(--mute);margin:12px 0 24px}
 
+
+.bad-f{outline:none}
+input.bad-f,select.bad-f,textarea.bad-f{border-color:var(--bad)!important;box-shadow:0 0 0 3px color-mix(in srgb,var(--bad) 28%,transparent)}
+div.bad-f{outline:2px solid var(--bad);outline-offset:3px;border-radius:14px}
+.fe{display:block;color:var(--bad);font-size:13px;font-weight:600;margin-top:5px}
+.pwr{position:relative;display:block}.pwr input{padding-right:96px}
+.eye{position:absolute;right:6px;top:calc(50% + 3px);transform:translateY(-50%);border:0;background:var(--chip);color:var(--ink);border-radius:10px;padding:8px 12px;font:inherit;font-size:13px;font-weight:600;cursor:pointer}
+.thumbs{display:flex;gap:10px;flex-wrap:wrap;margin-bottom:10px}.th{position:relative}.th img{width:72px;height:72px;object-fit:cover;border-radius:12px;display:block}
+.th button{position:absolute;top:-7px;right:-7px;width:24px;height:24px;border-radius:50%;border:0;background:var(--bad);color:#fff;font-size:12px;cursor:pointer}
+
+.row label{min-width:0}
+input[type=date],input[type=time]{-webkit-appearance:none;appearance:none;min-width:0;max-width:100%;text-align:left}
+input[type=date]::-webkit-date-and-time-value{text-align:left;min-height:1.3em}
+input:not([type=checkbox]),select{height:50px}
+textarea{height:auto}
+.send input{height:44px}.padd input,.padd select{height:46px}
+.sw input[type=checkbox],.vp input[type=checkbox]{-webkit-appearance:none;appearance:none;width:22px;height:22px;margin:0;flex:none;border:2px solid var(--mute);border-radius:7px;background:none;display:grid;place-items:center}
+.sw input[type=checkbox]:checked,.vp input[type=checkbox]:checked{background:var(--brand);border-color:var(--brand)}
+.sw input[type=checkbox]:checked::after,.vp input[type=checkbox]:checked::after{content:"";width:5px;height:10px;border:solid var(--on);border-width:0 2.5px 2.5px 0;transform:rotate(45deg);margin-top:-2px}
+.pwr input{padding-right:58px}
+.eye{display:grid;place-items:center;width:40px;height:38px;padding:0}.eye svg{width:20px;height:20px}
 </style>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.81.1/dist/umd/supabase.js"></script>
 </head>
@@ -370,7 +391,7 @@ document.addEventListener("click",async e=>{
     else if(a==="del"){delId=id;render()}
     else if(a==="del2"){delId=null;const r=await sb.from("activities").delete().eq("id",id);if(r.error)toast(r.error.message);else{toast("Aktivität abgesagt. Alle Zusagen wurden informiert.");await refresh()}}
     else if(a==="pick")$("pfile").click();
-    else if(a==="psave"){
+    else if(a==="psave"){await saveProfile();return;
       const name=$("p-name").value.trim();if(!name){toast("Bitte einen Namen eingeben.");return}
       const upd={name};if(pphoto)upd.photo=pphoto;
       const r=await sb.from("profiles").update(upd).eq("id",ME);
@@ -530,13 +551,13 @@ document.addEventListener("click",async e=>{
   if(!["chat","send","edit","notes"].includes(a))return;
   busy2=true;
   try{
-    if(a==="chat"){chatId=chatId===id?null:id;if(chatId)await markRead(chatId);render();if(chatId){const i=$("ci-"+id);if(i)i.focus()}}
+    if(a==="chat"){chatId=chatId===id?null:id;if(chatId)await markRead(chatId);render();}
     else if(a==="send")await send(id);
     else if(a==="edit")openCreate(ACTS.find(x=>x.id===id));
     else if(a==="notes")notes();
   }finally{busy2=false}
 });
-document.addEventListener("keydown",e=>{if(e.key==="Enter"&&e.target.dataset&&e.target.dataset.chat){e.preventDefault();send(e.target.dataset.chat)}});
+document.addEventListener("keydown",e=>{if(e.key==="Enter"&&e.target.dataset&&e.target.dataset.chat){e.preventDefault();send(e.target.dataset.chat,true)}});
 setInterval(()=>{if(chatId&&!document.hidden)refresh()},8000);
 
 
@@ -676,7 +697,7 @@ document.addEventListener("click",async e=>{
     else if(a==="past")await past();
     else if(a==="pdet")pdet(id);
     else if(a==="pstar"){await toggleFriend(id);keepScroll(()=>pdet(pastId))}
-    else if(a==="feedback")openPane("Feedback",`<textarea id="fb" rows="4" maxlength="500"></textarea><button class="btn" data-a="fbsend" style="width:100%">Senden</button>`,menu);
+    else if(a==="feedback")feedbackPane("Feedback",null,menu);else if(false)openPane("Feedback",`<textarea id="fb" rows="4" maxlength="500"></textarea><button class="btn" data-a="fbsend" style="width:100%">Senden</button>`,menu);
     else if(a==="fbsend"){
       const v=$("fb").value.trim();if(!v){toast("Bitte einen Text eingeben.");return}
       const l=document.createElement("a");l.href="mailto:jamigoo@web.de?subject="+encodeURIComponent("Jamigoo Feedback")+"&body="+encodeURIComponent(v+"\n\nVon: "+P(ME).name);l.click();
@@ -684,7 +705,7 @@ document.addEventListener("click",async e=>{
     }
     else if(a==="legal")openPane("Datenschutz und Impressum",'<p class="none" style="text-align:left">Die endgültigen Texte folgen, bevor weitere Personen eingeladen werden.</p>',menu);
     else if(a==="invites")await invites();
-    else if(a==="invnew"){
+    else if(a==="invnew"){await invNew($("iv-m")?$("iv-m").value:"");return;
       const n=$("iv-n").value.trim();if(!n){toast("Bitte den Namen der Person eingeben.");return}
       const code=Array.from(crypto.getRandomValues(new Uint8Array(10)),b=>"ABCDEFGHJKLMNPQRSTUVWXYZ23456789"[b%32]).join("");
       const r=await sb.from("invites").insert({code,note:n,max_uses:1,created_by:ME});
@@ -707,6 +728,233 @@ document.addEventListener("click",async e=>{
   }finally{busy3=false}
 });
 
+
+/* ===== Runde 6: Korrekturen und neue Funktionen ===== */
+const mailOk=v=>/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(v);
+let firstBad=null,busy4=false,fbFiles=[],fbKind="Feedback",fbAbout=null,REQS=[];
+function clrBad(root){(root||document).querySelectorAll(".bad-f").forEach(x=>x.classList.remove("bad-f"));(root||document).querySelectorAll(".fe").forEach(x=>x.remove());firstBad=null}
+function bad(id,msg){const el=typeof id==="string"?$(id):id;if(!el)return false;el.classList.add("bad-f");if(msg){const s=document.createElement("small");s.className="fe";s.textContent=msg;el.insertAdjacentElement("afterend",s)}if(!firstBad)firstBad=el;return false}
+function showBad(){if(firstBad)firstBad.scrollIntoView({block:"center",behavior:"smooth"})}
+function clrOne(t){if(t.classList&&t.classList.contains("bad-f")){t.classList.remove("bad-f");const n=t.nextElementSibling;if(n&&n.classList.contains("fe"))n.remove()}}
+document.addEventListener("input",e=>clrOne(e.target));
+document.addEventListener("change",e=>{clrOne(e.target);if(e.target.id==="fbf"){addFiles(e.target.files);e.target.value=""}});
+
+const EYE='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>';
+const EYE_OFF='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/><path d="M4 4l16 16"/></svg>';
+/* Anmeldung */
+function showAuth(){
+  show("auth");const logo=$("hlogo").src,m=mode;
+  const fld=(id,l,t,ac,v)=>`<label>${l}<input id="${id}" type="${t}" autocomplete="${ac}"${v?` value="${esc(v)}"`:""}></label>`;
+  const pwf=(id,l,ac)=>`<label>${l}<span class="pwr"><input id="${id}" type="password" autocomplete="${ac}"><button type="button" class="eye" data-a="eye" aria-label="Passwort anzeigen">${EYE}</button></span></label>`;
+  const head=t=>`<div class="auth"><h1 aria-label="Jamigoo"><img class="logo" src="${logo}" alt="">amigoo</h1><p class="sub2">${t}</p>`;
+  let h;
+  if(m==="reg")h=head("Registrieren")+fld("a-code","Einladungscode","text","off",INV)+fld("a-name","Dein Name","text","name")+fld("a-mail","E-Mail","email","email")+pwf("a-pw","Passwort","new-password")+`<p class="err" id="a-err"></p><button class="btn" data-a="register" style="width:100%">Registrieren</button><button class="bk" data-a="reqform" style="margin-top:16px">Noch keinen Code? Zugang anfragen</button><br><button class="bk" data-a="switch">Schon ein Konto? Anmelden</button></div>`;
+  else if(m==="forgot")h=head("Passwort zurücksetzen")+fld("a-mail","E-Mail","email","email")+`<p class="err" id="a-err"></p><button class="btn" data-a="resetsend" style="width:100%">Link senden</button><button class="bk" data-a="back2login" style="margin-top:16px">Zurück zur Anmeldung</button></div>`;
+  else if(m==="request")h=head("Zugang anfragen")+fld("a-name","Dein Name","text","name")+fld("a-mail","E-Mail","email","email")+`<p class="err" id="a-err"></p><button class="btn" data-a="reqsend" style="width:100%">Anfrage senden</button><button class="bk" data-a="back2login" style="margin-top:16px">Zurück zur Anmeldung</button></div>`;
+  else if(m==="recover")h=head("Neues Passwort")+pwf("a-pw","Neues Passwort","new-password")+`<p class="err" id="a-err"></p><button class="btn" data-a="newpw" style="width:100%">Passwort speichern</button></div>`;
+  else h=head("Anmelden")+fld("a-mail","E-Mail","email","email")+pwf("a-pw","Passwort","current-password")+`<p class="err" id="a-err"></p><button class="btn" data-a="login" style="width:100%">Anmelden</button><button class="bk" data-a="forgot" style="margin-top:16px">Passwort vergessen?</button><br><button class="bk" data-a="switch">Neu hier? Registrieren</button></div>`;
+  $("auth").innerHTML=h;
+}
+async function doAuth(reg){
+  clrBad($("auth"));$("a-err").textContent="";
+  const v=i=>($(i)?$(i).value:"").trim(),mail=v("a-mail"),pw=$("a-pw").value,code=v("a-code").toUpperCase(),name=v("a-name");let ok=true;
+  if(reg&&!code)ok=bad("a-code","Bitte den Einladungscode eingeben.");
+  if(reg&&!name)ok=bad("a-name","Bitte deinen Namen eingeben.");
+  if(!mail)ok=bad("a-mail","Bitte deine E-Mail-Adresse eingeben.");else if(!mailOk(mail))ok=bad("a-mail","Das ist keine gültige E-Mail-Adresse.");
+  if(!pw)ok=bad("a-pw","Bitte ein Passwort eingeben.");else if(reg&&pw.length<8)ok=bad("a-pw","Das Passwort braucht mindestens 8 Zeichen.");
+  if(!ok){showBad();return}
+  if(reg){
+    const [iv,nt]=await Promise.all([sb.rpc("invite_valid",{c:code,e:mail}),sb.rpc("name_taken",{n:name})]);
+    if(iv.error||!iv.data)ok=bad("a-code","Der Code ist ungültig, schon benutzt oder gehört zu einer anderen E-Mail-Adresse.");
+    if(!nt.error&&nt.data)ok=bad("a-name","Dieser Name ist schon vergeben.");
+    if(!ok){showBad();return}
+    const r=await sb.auth.signUp({email:mail,password:pw,options:{data:{name,invite_code:code}}});
+    if(r.error){
+      if(/registered/i.test(r.error.message))bad("a-mail","Diese E-Mail ist schon registriert.");
+      else if(/Database error/i.test(r.error.message))bad("a-code","Registrierung nicht möglich. Bitte Code, Name und E-Mail prüfen.");
+      else $("a-err").textContent=r.error.message;
+      showBad();return;
+    }
+    if(!r.data.session)$("a-err").textContent="Konto erstellt. Bitte bestätige deine E-Mail und melde dich dann an.";
+  }else{
+    const r=await sb.auth.signInWithPassword({email:mail,password:pw});
+    if(r.error){if(/invalid/i.test(r.error.message)){bad("a-mail");bad("a-pw","E-Mail oder Passwort falsch.")}else $("a-err").textContent=r.error.message;showBad()}
+  }
+}
+sb.auth.onAuthStateChange(ev=>{if(ev==="PASSWORD_RECOVERY")setTimeout(()=>{mode="recover";showAuth()},60)});
+
+/* Profil speichern */
+async function saveProfile(){
+  clrBad($("pane"));const name=$("p-name").value.trim();
+  if(!name){bad("p-name","Bitte einen Namen eingeben.");showBad();return}
+  const same=name.toLowerCase()===P(ME).name.trim().toLowerCase();
+  if(!same){const nt=await sb.rpc("name_taken",{n:name});if(nt.data){bad("p-name","Dieser Name ist schon vergeben.");showBad();return}}
+  const upd={name};if(pphoto)upd.photo=pphoto;
+  const r=await sb.from("profiles").update(upd).eq("id",ME);
+  if(r.error){if(r.error.code==="23505")bad("p-name","Dieser Name ist schon vergeben.");else toast(r.error.message);showBad();return}
+  closeAnim($("pane"));toast("Profil gespeichert.");await refresh();
+}
+/* Aktivität erstellen und bearbeiten (mit Markierung der Felder) */
+async function create(){
+  clrBad($("sheet"));$("c-err").textContent="";
+  const title=$("c-title").value.trim(),date=$("c-date").value,time=$("c-time").value,open=$("c-open").checked,max=open?null:parseInt($("c-max").value,10),dd=$("c-dd").value,dt=$("c-dt").value;
+  const orig=editId?ACTS.find(x=>x.id===editId):null;let ok=true;
+  if(!title)ok=bad("c-title","Gib einen Titel ein.");
+  if(!date)ok=bad("c-date","Wähle ein Datum.");
+  if(!time)ok=bad("c-time","Wähle eine Uhrzeit.");
+  const st=date&&time?new Date(date+"T"+time):null;
+  if(st&&st<new Date(Date.now()+72e5)&&!(orig&&new Date(orig.starts_at).getTime()===st.getTime())){ok=bad("c-time","Der Termin muss mindestens 2 Stunden in der Zukunft liegen.");bad("c-date")}
+  if(!open&&!(max>=2&&max<=50))ok=bad("c-max",isNaN(max)?"Gib die Personenzahl an oder wähle Kein Limit.":"Wähle zwischen 2 und 50 Personen.");
+  if(!!dd!==!!dt)ok=bad(dd?"c-dt":"c-dd",dd?"Wähle eine Uhrzeit für den Anmeldeschluss.":"Wähle ein Datum für den Anmeldeschluss.");
+  const dl=dd&&dt?new Date(dd+"T"+dt):null;
+  if(dl&&st&&dl>=st){ok=bad("c-dd","Der Anmeldeschluss muss vor dem Termin liegen.");bad("c-dt")}
+  const VP=visPick();if(VP.err)ok=bad(vmode==="fr"?"c-v":"c-vl",VP.err);
+  if(!ok){showBad();return}
+  const e=$("c-err"),place=$("c-place").value.trim(),flex=$("c-flex").checked;
+  if(orig){
+    const r=await sb.from("activities").update({title,starts_at:st.toISOString(),flexible:flex,place,max_people:max,signup_deadline:dl?dl.toISOString():null,visibility:VP.v}).eq("id",editId).select("id");
+    if(r.error){e.textContent=r.error.message;return}
+    if(!r.data||!r.data.length){e.textContent="Das Speichern ist nicht erlaubt.";return}
+    const my=orig.going.find(x=>x.user_id===ME);
+    if(my&&my.guests!==cg){const g=await sb.rpc("change_guests",{p_activity:editId,p_guests:cg});if(g.error){e.textContent=g.error.message;await refresh();return}}
+    await saveVis(editId,VP);closeAnim($("sheet"));toast("Änderungen gespeichert.");await refresh();return;
+  }
+  const r=await sb.rpc("create_activity",{p_title:title,p_starts:st.toISOString(),p_flexible:flex,p_place:place,p_max:max,p_deadline:dl?dl.toISOString():null,p_visibility:VP.v,p_visible_to:VP.to,p_owner_guests:cg,p_options:flex&&fpOpts.length?fpOpts:null});
+  if(r.error){e.textContent=r.error.message;return}
+  closeAnim($("sheet"));toast("Aktivität erstellt.");await refresh();
+}
+/* Chat: Tastatur nur auf Tipp */
+function msgsHtml(a){
+  const ms=MSGS.filter(m=>m.activity_id===a.id).slice(-60);
+  return ms.length?ms.map(m=>{const me=m.user_id===ME;return `<div class="mr${me?" me":""}">${me?"":av(m.user_id,"sm")}<div class="m">${me?"":`<b style="color:${P(m.user_id).c}">${esc(P(m.user_id).name)}</b>`}${esc(m.text)}<small>${new Date(m.created_at).toLocaleTimeString("de-DE",{hour:"2-digit",minute:"2-digit"})}</small></div></div>`}).join(""):'<div class="none">Noch keine Nachrichten.</div>';
+}
+function render(){
+  document.querySelectorAll(".tab").forEach(b=>b.setAttribute("aria-selected",b.dataset.t===tab));
+  const ci=document.activeElement;
+  if(ci&&ci.dataset&&ci.dataset.chat){
+    const a=ACTS.find(x=>x.id===ci.dataset.chat),box=$("msgs");
+    if(a&&box){const low=box.scrollHeight-box.scrollTop-box.clientHeight<40;box.innerHTML=msgsHtml(a);if(low)box.scrollTop=box.scrollHeight}
+    return;
+  }
+  const c2=document.querySelector("input[data-chat]"),keep=c2&&c2.value?{id:c2.dataset.chat,v:c2.value}:null;
+  const f={all:()=>true,yes:a=>a.going.some(r=>r.user_id===ME),wait:a=>a.wait.some(r=>r.user_id===ME),own:a=>a.owner_id===ME,fr:a=>FR.has(a.owner_id)}[tab];
+  const l=ACTS.filter(f);
+  $("list").innerHTML=l.length?l.map(card).join(""):`<div class="empty">${tab==="all"?"Noch nichts geplant.":"Hier ist noch nichts."}</div>`;
+  if(keep){const i=$("ci-"+keep.id);if(i)i.value=keep.v}
+  const m=$("msgs");if(m)m.scrollTop=m.scrollHeight;
+  const bgr=document.querySelector(".burger");if(bgr)bgr.classList.toggle("dot",unreadN()>0);
+}
+async function send(id,refocus){
+  const i=$("ci-"+id),v=i&&i.value.trim();if(!v)return;i.value="";
+  const r=await sb.from("messages").insert({activity_id:id,user_id:ME,text:v});
+  if(r.error){toast(r.error.message);i.value=v;return}
+  await refresh();if(refocus){const j=$("ci-"+id);if(j)j.focus()}
+}
+/* Vergangene Aktivitäten: nur eigene Teilnahme */
+async function past(){
+  paneCtx=past;
+  const mine=await sb.from("participants").select("activity_id").eq("user_id",ME).eq("status","going"),ids=(mine.data||[]).map(r=>r.activity_id);
+  let l=[];
+  if(ids.length){const r=await sb.from("activities").select("*").in("id",ids).lt("starts_at",new Date(Date.now()-36e5).toISOString()).order("starts_at",{ascending:false}).limit(30);l=r.data||[]}
+  let pp=[];if(l.length){const q=await sb.from("participants").select("activity_id,user_id,guests").in("activity_id",l.map(x=>x.id)).eq("status","going");pp=q.data||[]}
+  PAST=l.map(a=>({...a,going:pp.filter(x=>x.activity_id===a.id)}));
+  openPane("Vergangene Aktivitäten",PAST.length?PAST.map(a=>{const d=new Date(a.starts_at);return `<button class="fr prow" data-a="pdet" data-id="${a.id}">${av(a.owner_id)}<span>${esc(a.title)}<br><small>${fmtD(d)} · ${hm(d)} Uhr · ${nm(a.owner_id)}</small></span><i class="chev">›</i></button>`}).join(""):'<div class="none">Noch keine vergangenen Aktivitäten.</div>',menu);
+}
+/* Profil einer Person mit Beschwerde */
+function person(id,back){
+  if(id===ME){profile();return}
+  const p=P(id),f=FR.has(id);
+  openPane("Profil",`<div class="pcard">${av(id,"xxl")}<h2 class="pn">${esc(p.name)}</h2>${f?'<span class="b ok">Freund</span>':""}</div><button class="btn${f?" o":""}" data-a="pfr" data-id="${id}" style="width:100%">${f?"Freund entfernen":"Als Freund markieren"}</button><button class="bk" data-a="complain" data-id="${id}" style="color:var(--bad);margin-top:18px">Beschweren</button>`,back);
+}
+/* Feedback und Beschwerde mit Screenshots */
+function feedbackPane(kind,about,back){
+  fbKind=kind||"Feedback";fbAbout=about||null;fbFiles=[];
+  const comp=fbKind==="Beschwerde";
+  openPane(comp?"Beschwerde":"Feedback",`${comp?`<p class="dsub">Über: ${nm(about)}</p>`:""}<label>${comp?"Was ist vorgefallen?":"Dein Feedback"}<textarea id="fb" rows="4" maxlength="1500"></textarea></label><div class="lab">Screenshots (optional)</div><div id="thumbs" class="thumbs"></div><input type="file" id="fbf" accept="image/*" multiple hidden><button class="btn o" data-a="fbpick" style="width:100%;margin-bottom:12px">Screenshot hinzufügen</button><button class="btn" data-a="fbsend2" style="width:100%">Absenden</button>`,back||menu);
+}
+function shrink(file){return new Promise(res=>{const r=new FileReader();r.onload=()=>{const im=new Image();im.onload=()=>{const k=Math.min(1,1600/Math.max(im.width,im.height)),c=document.createElement("canvas");c.width=Math.round(im.width*k);c.height=Math.round(im.height*k);c.getContext("2d").drawImage(im,0,0,c.width,c.height);c.toBlob(b=>res(b),"image/jpeg",.8)};im.src=r.result};r.readAsDataURL(file)})}
+async function addFiles(fl){for(const f of fl){if(fbFiles.length>=3){toast("Maximal 3 Screenshots.");break}const b=await shrink(f);fbFiles.push({blob:b,url:URL.createObjectURL(b)})}drawThumbs()}
+function drawThumbs(){const t=$("thumbs");if(t)t.innerHTML=fbFiles.map((f,i)=>`<span class="th"><img src="${f.url}" alt=""><button type="button" data-a="fbrm" data-i="${i}" aria-label="Entfernen">✕</button></span>`).join("")}
+async function sendFb(btn){
+  clrBad($("pane"));const text=$("fb").value.trim();
+  if(!text){bad("fb","Bitte einen Text eingeben.");showBad();return}
+  btn.disabled=true;btn.textContent="Wird gesendet …";
+  try{
+    const links=[];
+    for(const f of fbFiles){const path=`${ME}/${crypto.randomUUID()}.jpg`,u=await sb.storage.from("feedback").upload(path,f.blob,{contentType:"image/jpeg"});if(u.error){toast("Upload fehlgeschlagen: "+u.error.message);return}links.push(sb.storage.from("feedback").getPublicUrl(path).data.publicUrl)}
+    const r=await sb.rpc("send_to_admin",{p_kind:fbKind,p_text:text,p_about:fbAbout,p_links:links});
+    if(r.error){toast(r.error.message);return}
+    closeAnim($("pane"));toast(fbKind==="Beschwerde"?"Beschwerde gesendet. Danke.":"Danke für dein Feedback!");
+  }finally{btn.disabled=false;btn.textContent="Absenden"}
+}
+/* Einladungen per E-Mail-Adresse und Anfragen */
+function mailInvite(email,code){const l=document.createElement("a");l.href="mailto:"+email+"?subject="+encodeURIComponent("Einladung zu Jamigoo")+"&body="+encodeURIComponent("Hallo!\n\nDu bist zu Jamigoo eingeladen. Registriere dich mit diesem Link:\n"+inviteLink(code)+"\n\nDein Einladungscode: "+code+"\nBitte registriere dich mit genau dieser E-Mail-Adresse.\n");l.click()}
+async function invites(){
+  paneCtx=invites;
+  const [r,q]=await Promise.all([sb.from("invites").select("code,note,email,max_uses,uses,created_at").order("created_at",{ascending:false}).limit(50),sb.from("access_requests").select("id,name,email,created_at").order("created_at",{ascending:false})]);
+  const l=r.data||[];REQS=q.data||[];
+  openPane("Einladungen",`${REQS.length?`<div class="lab">Anfragen</div>${REQS.map(x=>`<div class="fr"><span>${esc(x.name)}<br><small>${esc(x.email)}</small></span><button class="btn" style="flex:none;min-width:0;padding:8px 14px" data-a="reqinv" data-id="${x.id}">Einladen</button></div>`).join("")}`:""}<div class="lab" style="margin-top:14px">Neue Einladung (E-Mail-Adresse)</div><div class="padd"><input id="iv-m" type="email" autocomplete="off" aria-label="E-Mail-Adresse"><button class="pplus" data-a="invnew" aria-label="Einladung erstellen">+</button></div><div class="lab" style="margin-top:18px">Bisherige Einladungen</div>${l.length?l.map(i=>`<div class="fr"><span>${esc(i.email||i.note||"–")}<br><small>${i.uses>=i.max_uses?"eingelöst":"offen"} · ${esc(i.code)}</small></span>${i.uses<i.max_uses?`<button class="btn o" style="flex:none;min-width:0;padding:8px 14px" data-a="invcopy" data-code="${esc(i.code)}">Link</button>`:""}</div>`).join(""):'<div class="none">Noch keine Einladungen.</div>'}`,menu);
+}
+async function invNew(email,reqId){
+  clrBad($("pane"));email=(email||"").trim().toLowerCase();
+  if(!mailOk(email)){bad("iv-m",email?"Das ist keine gültige E-Mail-Adresse.":"Bitte eine E-Mail-Adresse eingeben.");showBad();return}
+  const code=Array.from(crypto.getRandomValues(new Uint8Array(10)),b=>"ABCDEFGHJKLMNPQRSTUVWXYZ23456789"[b%32]).join("");
+  const r=await sb.from("invites").insert({code,note:email,email,max_uses:1,created_by:ME});
+  if(r.error){toast(r.error.message);return}
+  if(reqId)await sb.from("access_requests").delete().eq("id",reqId);
+  mailInvite(email,code);await copyLink(code);await invites();
+}
+/* Klicks */
+const A4=new Set(["eye","forgot","back2login","reqform","resetsend","reqsend","newpw","complain","fbpick","fbrm","fbsend2","reqinv"]);
+document.addEventListener("click",async e=>{
+  const t=e.target.closest("button");if(!t||!t.dataset.a||busy4)return;
+  const a=t.dataset.a,id=t.dataset.id;if(!A4.has(a))return;
+  busy4=true;
+  try{
+    if(a==="eye"){const i=t.parentElement.querySelector("input"),s=i.type==="password";i.type=s?"text":"password";t.innerHTML=s?EYE_OFF:EYE;t.setAttribute("aria-label",s?"Passwort verbergen":"Passwort anzeigen")}
+    else if(a==="forgot"){mode="forgot";showAuth()}
+    else if(a==="back2login"){mode="login";showAuth()}
+    else if(a==="reqform"){mode="request";showAuth()}
+    else if(a==="resetsend"){
+      clrBad($("auth"));const mail=$("a-mail").value.trim();
+      if(!mailOk(mail)){bad("a-mail",mail?"Das ist keine gültige E-Mail-Adresse.":"Bitte deine E-Mail-Adresse eingeben.");showBad();return}
+      const r=await sb.auth.resetPasswordForEmail(mail,{redirectTo:location.origin+"/"}),m=$("a-err");
+      if(r.error){m.style.color="";m.textContent=r.error.message;return}
+      m.style.color="var(--ok)";m.textContent="Wenn diese E-Mail registriert ist, haben wir dir einen Link zum Zurücksetzen geschickt. Schau auch im Spam-Ordner nach.";
+    }
+    else if(a==="reqsend"){
+      clrBad($("auth"));const name=$("a-name").value.trim(),mail=$("a-mail").value.trim();let ok=true;
+      if(!name)ok=bad("a-name","Bitte deinen Namen eingeben.");
+      if(!mail)ok=bad("a-mail","Bitte deine E-Mail-Adresse eingeben.");else if(!mailOk(mail))ok=bad("a-mail","Das ist keine gültige E-Mail-Adresse.");
+      if(!ok){showBad();return}
+      const r=await sb.rpc("request_access",{p_name:name,p_email:mail});
+      if(r.error){bad("a-mail",r.error.message);showBad();return}
+      mode="login";showAuth();toast("Anfrage gesendet. Du bekommst eine Einladung, sobald sie freigegeben ist.");
+    }
+    else if(a==="newpw"){
+      clrBad($("auth"));const pw=$("a-pw").value;
+      if(pw.length<8){bad("a-pw","Das Passwort braucht mindestens 8 Zeichen.");showBad();return}
+      const r=await sb.auth.updateUser({password:pw});
+      if(r.error){$("a-err").textContent=r.error.message;return}
+      history.replaceState(null,"",location.pathname);mode="login";show("app");toast("Passwort geändert.");await refresh();
+    }
+    else if(a==="complain"){const pb=backFn;feedbackPane("Beschwerde",id,()=>person(id,pb))}
+    else if(a==="fbpick")$("fbf").click();
+    else if(a==="fbrm"){fbFiles.splice(+t.dataset.i,1);drawThumbs()}
+    else if(a==="fbsend2")await sendFb(t);
+    else if(a==="reqinv"){const x=REQS.find(r=>r.id===id);if(x)await invNew(x.email,x.id)}
+  }finally{busy4=false}
+});
+
+
+/* Datum außerhalb des erlaubten Bereichs (iOS greift Tage nicht aus) */
+document.addEventListener("change",e=>{
+  const t=e.target;if(t.type!=="date"||!t.value)return;
+  const lo=t.min&&t.value<t.min,hi=t.max&&t.value>t.max;if(!lo&&!hi)return;
+  const f=d=>new Date(d+"T12:00").toLocaleDateString("de-DE",{day:"numeric",month:"long"});
+  const msg=lo?"Dieser Tag ist nicht möglich. Frühestens am "+f(t.min)+".":"Dieser Tag liegt zu spät. Spätestens am "+f(t.max)+".";
+  t.value="";t.dispatchEvent(new Event("change",{bubbles:true}));bad(t,msg);t.scrollIntoView({block:"center",behavior:"smooth"});
+});
 </script>
 </body>
 </html>
